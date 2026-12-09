@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "慢慢变好 · 每日习惯",
+  "short_name": "慢慢变好",
+  "description": "记录每天的小小坚持。",
+  "lang": "zh-CN",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f1eee7",
+  "theme_color": "#202622",
+  "icons": [
+    { "src": "./app-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
+
