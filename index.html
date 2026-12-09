@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#f7f8f4" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="慢慢变好" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="app-icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="app-icon.svg" />
+  <title>慢慢变好 · 每日习惯</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="premium.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="慢慢变好首页"><span class="brand-mark">✳</span><span>慢慢变好<small>ONE DAY AT A TIME</small></span></a>
+      <div class="side-label">你的空间</div>
+      <nav class="nav-list">
+        <button class="nav-item active" data-page="today"><span>◷</span> 今日计划 <b id="nav-count">0/0</b></button>
+        <button class="nav-item" data-page="record"><span>▦</span> 记录</button>
+        <button class="nav-item" data-page="stats"><span>◫</span> 统计</button>
+        <button class="nav-item" data-page="settings"><span>⚙</span> 设置</button>
+      </nav>
+      <div class="side-note"><div class="note-spark">✦</div><p>不必一下子<br/>变得很厉害。</p><small>只要今天比昨天多一点点。</small></div>
+      <div class="sidebar-footer"><span class="avatar">我</span><div><strong>我的小目标</strong><small>记录只保存在这台设备</small></div><span class="privacy-dot"></span></div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar"><div class="breadcrumb">我的空间 <span>/</span> <strong id="crumb">今日计划</strong></div><div class="topbar-tools"><button class="today-date" id="header-date"></button><button class="lock-button" id="lock-now" title="隐私锁定" aria-label="隐私锁定">⌑</button></div></header>
+      <section class="page" id="page-today">
+        <div class="welcome-row"><div><div class="eyebrow" id="date-line">今天，慢慢来</div><h1>早上好，<em>今天也为自己加一点分。</em></h1><p class="subtitle">小小的行动，日积月累就会成为改变。</p></div><button class="primary-button" id="add-category"><span>＋</span> 添加目标</button></div>
+        <div class="today-progress"><div><span class="hero-kicker">TODAY</span><strong id="progress-label">今天完成 0 / 0 项</strong></div><strong id="progress-percent">0%</strong><div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div></div>
+        <div class="section-heading"><div><h2>今天的目标</h2><p>按自己的节奏完成，不需要一次做到完美。</p></div><button class="text-button" id="manage-link">管理目标 <span>→</span></button></div>
+        <div class="category-grid" id="category-grid"></div>
+        <div class="footer-tip"><span>☼</span><span>给自己留一点余地，稳定比完美更重要。</span></div>
+      </section>
+      <section class="page hidden" id="page-record"><div class="page-title"><div class="eyebrow">YOUR HISTORY</div><h1>打卡记录</h1><p class="subtitle">用日历回看坚持的轨迹。</p></div><div class="filter-row" id="record-filters"></div><div class="heatmap-card"><div class="heatmap-months" id="heatmap-months"></div><div class="heatmap-grid" id="heatmap-grid"></div><div class="heatmap-legend"><span>少</span><i></i><i></i><i></i><i></i><span>多</span><b>　● 未完成</b></div></div><div class="section-heading"><div><h2>时间线</h2><p>最近的每一次记录。</p></div></div><div id="review-list" class="review-list"></div></section>
+      <section class="page hidden" id="page-stats"><div class="page-title"><div class="eyebrow">YOUR PROGRESS</div><h1>习惯统计</h1><p class="subtitle">看见变化，找到适合自己的节奏。</p></div><div class="review-summary" id="review-summary"></div><div class="section-heading"><div><h2>戒烟数量趋势</h2><p>按天查看记录的支数。</p></div></div><div id="smoke-stats" class="chart-panel"></div><div class="section-heading"><div><h2>近一周打卡</h2><p>每天完成的细分目标。</p></div></div><div id="weekly-stats" class="weekly-stats"></div></section>
+      <section class="page hidden" id="page-settings"><div class="page-title"><div class="eyebrow">YOUR HABITS</div><h1>设置</h1><p class="subtitle">管理分类和细分目标，让计划适合现在的你。</p></div><div class="privacy-settings"><div><span class="privacy-icon">⌑</span><div><strong>本机隐私密码</strong><p id="vault-status">设置密码后，本机记录会加密保存。</p></div></div><button class="secondary-button" id="vault-action">设置密码</button></div><div class="section-heading"><div><h2>目标分类</h2><p>每个分类下都可以继续添加细分项目。</p></div><button class="primary-button" id="add-category-2"><span>＋</span> 添加分类</button></div><div id="manage-list" class="manage-list"></div><div class="footer-tip"><span>☼</span><span>记录保存在本机浏览器，可以随时导出备份。</span><button id="export-data">导出记录</button></div></section>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <div class="privacy-overlay hidden" id="privacy-overlay"><form class="privacy-card" id="vault-form"><div class="privacy-lock-mark">⌑</div><div class="eyebrow">PRIVATE SPACE</div><h2 id="vault-title">给记录加一道锁</h2><p id="vault-copy">设置本机密码，习惯记录会加密后保存在当前设备。</p><label id="vault-confirm-wrap">设置密码<input id="vault-password" type="password" minlength="6" autocomplete="new-password" placeholder="至少 6 位" required /></label><label id="vault-second-wrap">再次输入<input id="vault-password-confirm" type="password" minlength="6" autocomplete="new-password" placeholder="确认密码" required /></label><p class="vault-error" id="vault-error"></p><button class="primary-button vault-submit" id="vault-submit">启用加密</button><button class="vault-cancel" type="button" id="vault-cancel">取消</button><small>密码只用于本机加密；忘记密码后无法恢复加密记录，请自行妥善保管。</small></form></div>
+  <dialog id="category-dialog"><form method="dialog" id="category-form"><div class="dialog-head"><div><div class="eyebrow">MAKE IT YOURS</div><h2 id="dialog-title">添加一个目标</h2></div><button class="icon-button" value="cancel" aria-label="关闭">×</button></div><label>分类名称<input id="category-name" required maxlength="24" placeholder="例如：早睡、阅读" /></label><label>图标<select id="category-icon"><option>✳</option><option>🚭</option><option>🌿</option><option>🏃</option><option>📚</option><option>🫧</option><option>🍵</option><option>💧</option><option>🌙</option><option>✨</option></select></label><label>每日目标<input id="category-goal" maxlength="35" placeholder="例如：完成今天的小目标" /></label><label>提醒时间 <span class="optional">（可选）</span><input id="category-reminder" type="time" /></label><div class="dialog-actions"><button class="secondary-button" value="cancel">先不添加</button><button class="primary-button" id="save-category" value="default">保存目标</button></div></form></dialog>
+  <dialog id="checkin-dialog"><form method="dialog" id="checkin-form"><div class="dialog-head"><div><div class="eyebrow">A MOMENT FOR YOU</div><h2 id="checkin-title">记录今天</h2></div><button class="icon-button" value="cancel" aria-label="关闭">×</button></div><p class="checkin-prompt">如愿完成了就记下；如果今天不顺，也可以写下发生了什么。每一次记录都在帮你更了解自己。</p><label>今天的情况<input id="checkin-note" maxlength="160" placeholder="一句话记录（选填）" /></label><div class="dialog-actions"><button class="secondary-button" value="cancel">取消</button><button class="primary-button" id="save-checkin" value="default">保存记录</button></div></form></dialog>
+  <script src="app.js"></script>
+  <script>if('serviceWorker' in navigator && location.protocol.startsWith('http')) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));</script>
+</body>
+</html>
+
