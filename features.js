@@ -391,7 +391,7 @@ function renderToday() {
       '<span class="goal-launch-top"><span class="card-icon">' + esc(cat.icon) + '</span><span class="goal-launch-count">' +
       countText + '</span></span><strong>' + esc(cat.name) + '</strong><small>' + esc(cat.goal || '按自己的节奏，完成今天的小目标') +
       '</small><span class="goal-preview">' + (subs || '<span class="goal-preview-item">添加细分计划</span>') +
-      '</span><span class="goal-launch-link">打开目标 <b>→</b></span></button>';
+      '</span><span class="goal-launch-link">查看打卡与趋势 <b>→</b></span></button>';
   }).join('');
 }
 
@@ -434,7 +434,7 @@ function renderCategoryPage() {
     esc(cat.goal || '按自己的节奏，完成今天的小目标') + '</p></div></header>' +
     '<section class="detail-panel"><div class="detail-panel-heading"><div><div class="eyebrow">CHECK IN</div><h2>' +
     checkinHeader + '</h2><p>' + (date === today() ? '记录今天的情况；也可以补录最近三天。' : '正在补录 ' + displayDate(date) + ' 的情况。') +
-    '</p></div><div class="detail-heading-actions">' + renderBackfillMenu(cat.id, date) +
+    '</p></div><div class="detail-heading-actions"><button type="button" class="trend-jump" data-scroll-trend>看统计趋势 ↓</button>' + renderBackfillMenu(cat.id, date) +
     (cat.id !== 'sexual' ? '<button class="mini-button" data-add-sub="' + esc(cat.id) + '">＋ 添加细分</button>' : '') +
     '</div></div>' + (cat.id !== 'sexual' ? '<div class="detail-count"><strong>' + counts.done +
       '</strong><span>项完成</span><i>·</i><strong>' + counts.missed + '</strong><span>项未完成</span></div>' : '') +
@@ -475,7 +475,7 @@ function renderCategoryTrend(cat) {
         '%"></i></div><small>' + displayDate(days[index]) + '</small></div>';
     }).join('');
   }
-  return '<section class="detail-panel trend-panel"><div class="detail-panel-heading"><div><div class="eyebrow">PROGRESS</div><h2>变化趋势</h2>' +
+  return '<section class="detail-panel trend-panel" id="category-trend-panel"><div class="detail-panel-heading"><div><div class="eyebrow">PROGRESS</div><h2>统计趋势</h2>' +
     '<p>' + (cat.id === 'smoke' ? '每日吸烟支数；· 表示尚未记录。' : cat.id === 'sexual' ? '每日记录次数；· 表示尚未记录。' : '每日完成与未完成情况；· 表示尚未记录。') +
     '</p></div><div class="range-switch category-range">' + [7, 15, 30].map(range =>
       '<button type="button" data-category-range="' + range + '" class="' + (categoryChartDays === range ? 'selected' : '') +
@@ -510,6 +510,10 @@ document.addEventListener('click', event => {
   if (range) {
     categoryChartDays = Number(range.dataset.categoryRange);
     renderCategoryPage();
+    return;
+  }
+  if (event.target.closest('[data-scroll-trend]')) {
+    document.querySelector('#category-trend-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return;
   }
 });
