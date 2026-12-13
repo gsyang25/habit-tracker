@@ -84,6 +84,7 @@ function renderDate() {
   const day = selectedDay || today();
   const date = new Date(day + 'T12:00:00');
   document.querySelector('#header-date').textContent = date.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' });
+  document.querySelector('#progress-kicker').textContent = day === today() ? 'TODAY' : 'BACKFILL';
   document.querySelector('#date-line').textContent = date.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }) +
     (day === today() ? ' · 今天，慢慢来' : ' · 补录日期');
 }
@@ -118,6 +119,9 @@ function renderToday() {
   document.querySelector('#progress-percent').textContent = stats.pct + '%';
   document.querySelector('#progress-fill').style.width = stats.pct + '%';
   document.querySelector('#targets-heading').textContent = day === today() ? '今天的目标' : displayDate(day) + ' 的目标';
+  document.querySelector('#targets-instruction').textContent = day === today()
+    ? '每项点 √ 记完成，点 × 记未完成；留空表示还没记录。'
+    : '正在补录 ' + displayDate(day) + '；点 √ 或 × 更新记录。';
   const grid = document.querySelector('#category-grid');
   if (!state.categories.length) {
     grid.innerHTML = '<div class="empty-state">还没有目标分类，添加一个你想坚持的小目标吧。</div>';
@@ -154,7 +158,7 @@ function renderToday() {
         '" title="标记未完成">×</button></div><button class="remove-sub" data-remove-sub="' + esc(cat.id) +
         '" data-sub="' + esc(sub.id) + '" aria-label="删除细分：' + esc(sub.name) + '" title="删除此细分">🗑</button></div>';
     }).join('');
-    const smoke = cat.id === 'smoke' ? '<label class="smoke-entry"><span>今天抽了</span><input type="number" min="0" step="1" inputmode="numeric" data-smoke-count aria-label="今天抽烟数量" placeholder="支数" value="' +
+    const smoke = cat.id === 'smoke' ? '<label class="smoke-entry"><span>当天抽了</span><input type="number" min="0" step="1" inputmode="numeric" data-smoke-count aria-label="当天抽烟数量" placeholder="支数" value="' +
       (log.smokeCount ?? '') + '"><span>支</span></label>' : '';
     return '<article class="category-card"><div class="card-top"><span class="card-icon">' + esc(cat.icon) +
       '</span><span class="card-streak"><b>' + complete + '</b> / ' + subs.length + ' 完成</span></div><h3>' +
@@ -196,7 +200,10 @@ function renderStats() {
         name + '</strong><small>' + label + '</small></div><div class="habit-day-grid range-' + statsDays + '">' +
         days.map(day => {
           const entry = (state.logs[day] || {})[cat.id + ':' + sub.id];
-          const status = entry?.status || (entry?.done ? 'done' : '');
+          const sexualRecordExists = cat.id === 'sexual' && cat.subs.some(choice =>
+            !choice.hidden && !!(state.logs[day] || {})['sexual:' + choice.id]?.done
+          );
+          const status = entry?.status || (entry?.done ? 'done' : sexualRecordExists ? 'missed' : '');
           const dayLabel = new Date(day + 'T12:00:00').toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
           return '<div class="habit-day"><small>' + dayLabel + '</small><span class="' +
             (status === 'done' ? 'day-done' : status === 'missed' ? 'day-missed' : 'day-empty') + '">' +
