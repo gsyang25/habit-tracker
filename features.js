@@ -325,4 +325,193 @@ document.querySelector('#save-summary').addEventListener('click', () => {
 prepareFeatureData.changed = false;
 if (!localStorage.getItem(VAULT_KEY)) render();
 
+// The overview is a category launcher. Each category owns its check-ins and trend view.
+let activeCategoryPage = null;
+let categoryChartDays = 7;
+
+function switchPage(page) {
+  document.querySelectorAll('.page').forEach(section => section.classList.add('hidden'));
+  const target = document.querySelector('#page-' + page);
+  if (target) target.classList.remove('hidden');
+  document.querySelectorAll('.nav-item').forEach(button =>
+    button.classList.toggle('active', button.dataset.page === page || (page === 'category' && button.dataset.page === 'today'))
+  );
+  document.querySelectorAll('.category-nav-item').forEach(button =>
+    button.classList.toggle('active', page === 'category' && button.dataset.openCategory === activeCategoryPage)
+  );
+  const category = state.categories.find(item => item.id === activeCategoryPage);
+  document.querySelector('#crumb').textContent = page === 'category' && category ? category.name :
+    ({ today: '今日计划', settings: '设置' }[page] || '今日计划');
+}
+
+function renderCategoryNav() {
+  const nav = document.querySelector('#category-nav');
+  nav.innerHTML = state.categories.map(cat =>
+    '<button class="category-nav-item ' + (activeCategoryPage === cat.id ? 'active' : '') +
+    '" type="button" data-open-category="' + esc(cat.id) + '"><span>' + esc(cat.icon) +
+    '</span><span>' + esc(cat.name) + '</span></button>'
+  ).join('');
+}
+
+function categoryRecordedCounts(cat, day) {
+  const log = state.logs[day] || {};
+  if (cat.id === 'sexual') {
+    const choices = cat.subs.filter(sub => !sub.hidden && log[cat.id + ':' + sub.id]?.done);
+    return { done: choices.length ? 1 : 0, total: 1, missed: 0 };
+  }
+  const entries = cat.subs.filter(sub => !sub.hidden).map(sub => {
+    const entry = log[cat.id + ':' + sub.id];
+    return entry?.status || (entry?.done ? 'done' : '');
+  });
+  return { done: entries.filter(status => status === 'done').length,
+    missed: entries.filter(status => status === 'missed').length, total: entries.length };
+}
+
+function renderToday() {
+  const stats = getTodayStats(today());
+  document.querySelector('#nav-count').textContent = stats.done + '/' + stats.total;
+  document.querySelector('#progress-label').textContent = '今天完成 ' + stats.done + ' / ' + stats.total + ' 项';
+  document.querySelector('#progress-percent').textContent = stats.pct + '%';
+  document.querySelector('#progress-fill').style.width = stats.pct + '%';
+  document.querySelector('#targets-heading').textContent = '我的目标';
+  document.querySelector('#targets-instruction').textContent = '选择一个目标，先完成打卡，再查看它的变化趋势。';
+  const grid = document.querySelector('#category-grid');
+  if (!state.categories.length) {
+    grid.innerHTML = '<div class="empty-state">还没有目标分类，添加一个你想坚持的小目标吧。</div>';
+    return;
+  }
+  grid.innerHTML = state.categories.map(cat => {
+    const counts = categoryRecordedCounts(cat, categoryDate(cat.id));
+    const countText = cat.id === 'sexual' ? (counts.done ? '已记录' : '尚未记录') :
+      counts.done + ' / ' + counts.total + ' 完成';
+    const subs = cat.subs.filter(sub => !sub.hidden).slice(0, 3).map(sub =>
+      '<span class="goal-preview-item">' + esc(sub.name) + '</span>'
+    ).join('');
+    return '<button type="button" class="goal-launch-card" data-open-category="' + esc(cat.id) + '">' +
+      '<span class="goal-launch-top"><span class="card-icon">' + esc(cat.icon) + '</span><span class="goal-launch-count">' +
+      countText + '</span></span><strong>' + esc(cat.name) + '</strong><small>' + esc(cat.goal || '按自己的节奏，完成今天的小目标') +
+      '</small><span class="goal-preview">' + (subs || '<span class="goal-preview-item">添加细分计划</span>') +
+      '</span><span class="goal-launch-link">打开目标 <b>→</b></span></button>';
+  }).join('');
+}
+
+function renderCategoryPage() {
+  const host = document.querySelector('#category-page-content');
+  const cat = state.categories.find(item => item.id === activeCategoryPage);
+  if (!cat) {
+    host.innerHTML = '<div class="empty-state">先从今日计划中选择一个目标。</div>';
+    return;
+  }
+  const date = categoryDate(cat.id);
+  const log = dayLog(date);
+  const subs = cat.subs.filter(sub => !sub.hidden);
+  const counts = categoryRecordedCounts(cat, date);
+  const rows = cat.id === 'sexual' ? '' : subs.map(sub => {
+    const entry = log[cat.id + ':' + sub.id];
+    const status = entry?.status || (entry?.done ? 'done' : '');
+    return '<div class="detail-checkin-row"><span>' + esc(sub.name) + '</span><div class="status-actions">' +
+      '<button class="status-button success ' + (status === 'done' ? 'active' : '') + '" data-status="done" data-cat="' +
+      esc(cat.id) + '" data-sub="' + esc(sub.id) + '" aria-label="完成：' + esc(sub.name) + '">√</button>' +
+      '<button class="status-button missed ' + (status === 'missed' ? 'active' : '') + '" data-status="missed" data-cat="' +
+      esc(cat.id) + '" data-sub="' + esc(sub.id) + '" aria-label="未完成：' + esc(sub.name) + '">×</button></div>' +
+      '<button class="remove-sub" data-remove-sub="' + esc(cat.id) + '" data-sub="' + esc(sub.id) +
+      '" aria-label="删除细分：' + esc(sub.name) + '" title="删除此细分">🗑</button></div>';
+  }).join('');
+  const sexual = cat.id === 'sexual' ? '<div class="sexual-choices detail-sexual"><small>' +
+    (date === today() ? '今天' : displayDate(date)) + '的情况 · 可多选</small><div class="choice-list">' +
+    subs.map(sub => {
+      const active = !!log[cat.id + ':' + sub.id]?.done;
+      return '<button type="button" class="choice-chip ' + (active ? 'selected' : '') +
+        '" data-sexual-choice="' + esc(sub.id) + '" aria-pressed="' + active + '">' + esc(sub.name) + '</button>';
+    }).join('') + '</div></div>' : '';
+  const smoke = cat.id === 'smoke' ? '<label class="smoke-entry detail-smoke"><span>' +
+    (date === today() ? '今天抽了' : displayDate(date) + '抽了') + '</span><input type="number" min="0" step="1" inputmode="numeric" data-smoke-count aria-label="' +
+    displayDate(date) + '抽烟数量" placeholder="支数" value="' + (log.smokeCount ?? '') + '"><span>支</span></label>' : '';
+  const checkinHeader = cat.id === 'sexual' ? '今日情况' : '打卡记录';
+  host.innerHTML = '<button type="button" class="back-link" data-page="today">← 所有目标</button>' +
+    '<header class="category-detail-header"><div class="category-detail-icon">' + esc(cat.icon) +
+    '</div><div><div class="eyebrow">YOUR GOAL</div><h1>' + esc(cat.name) + '</h1><p>' +
+    esc(cat.goal || '按自己的节奏，完成今天的小目标') + '</p></div></header>' +
+    '<section class="detail-panel"><div class="detail-panel-heading"><div><div class="eyebrow">CHECK IN</div><h2>' +
+    checkinHeader + '</h2><p>' + (date === today() ? '记录今天的情况；也可以补录最近三天。' : '正在补录 ' + displayDate(date) + ' 的情况。') +
+    '</p></div><div class="detail-heading-actions">' + renderBackfillMenu(cat.id, date) +
+    (cat.id !== 'sexual' ? '<button class="mini-button" data-add-sub="' + esc(cat.id) + '">＋ 添加细分</button>' : '') +
+    '</div></div>' + (cat.id !== 'sexual' ? '<div class="detail-count"><strong>' + counts.done +
+      '</strong><span>项完成</span><i>·</i><strong>' + counts.missed + '</strong><span>项未完成</span></div>' : '') +
+    smoke + sexual + '<div class="detail-checkin-list">' + rows + (cat.id !== 'sexual' && !subs.length ?
+      '<div class="detail-empty">还没有细分计划，添加一个今天容易做到的小步骤。</div>' : '') + '</div></section>' +
+    renderCategoryTrend(cat);
+}
+
+function renderCategoryTrend(cat) {
+  const days = lastNDays(categoryChartDays);
+  const values = days.map(day => {
+    const log = state.logs[day] || {};
+    if (cat.id === 'smoke') return Object.prototype.hasOwnProperty.call(log, 'smokeCount') ? Number(log.smokeCount) : null;
+    if (cat.id === 'sexual') return cat.subs.filter(sub => !sub.hidden && log[cat.id + ':' + sub.id]?.done).length ||
+      (cat.subs.some(sub => !sub.hidden && (log[cat.id + ':' + sub.id]?.status === 'missed')) ? 0 : null);
+    return categoryRecordedCounts(cat, day);
+  });
+  const maxValue = cat.id === 'smoke' ? Math.max(1, ...values.filter(value => value !== null)) :
+    Math.max(1, ...values.map(value => typeof value === 'number' ? value : value?.total || 0));
+  let bars;
+  if (cat.id === 'smoke' || cat.id === 'sexual') {
+    bars = values.map((value, index) => {
+      const height = value === null ? 3 : Math.max(5, (value / maxValue) * 100);
+      const display = value === null ? '·' : value;
+      return '<div class="trend-column ' + (value === null ? 'unrecorded' : '') + '"><b>' + display +
+        '</b><div class="trend-bar-wrap"><i style="height:' + height + '%"></i></div><small>' +
+        displayDate(days[index]) + '</small></div>';
+    }).join('');
+  } else {
+    bars = values.map((value, index) => {
+      const total = value.total;
+      const doneHeight = total ? value.done / maxValue * 100 : 0;
+      const missedHeight = total ? value.missed / maxValue * 100 : 0;
+      const empty = total === 0;
+      return '<div class="trend-column ' + (empty ? 'unrecorded' : '') + '"><b>' +
+        (empty ? '·' : '√' + value.done + ' ×' + value.missed) + '</b><div class="trend-bar-wrap"><i class="trend-done" style="height:' +
+        Math.max(0, doneHeight) + '%"></i><i class="trend-missed" style="height:' + Math.max(0, missedHeight) +
+        '%"></i></div><small>' + displayDate(days[index]) + '</small></div>';
+    }).join('');
+  }
+  return '<section class="detail-panel trend-panel"><div class="detail-panel-heading"><div><div class="eyebrow">PROGRESS</div><h2>变化趋势</h2>' +
+    '<p>' + (cat.id === 'smoke' ? '每日吸烟支数；· 表示尚未记录。' : cat.id === 'sexual' ? '每日记录次数；· 表示尚未记录。' : '每日完成与未完成情况；· 表示尚未记录。') +
+    '</p></div><div class="range-switch category-range">' + [7, 15, 30].map(range =>
+      '<button type="button" data-category-range="' + range + '" class="' + (categoryChartDays === range ? 'selected' : '') +
+      '">' + (range === 15 ? '半个月' : range + ' 天') + '</button>'
+    ).join('') + '</div></div><div class="category-trend-chart range-' + categoryChartDays + '">' + bars +
+    '</div><div class="trend-legend">' + (cat.id === 'smoke' ? '支数' : cat.id === 'sexual' ? '记录次数' :
+      '<span><i class="legend-done"></i>完成</span><span><i class="legend-missed"></i>未完成</span>') + '</div></section>';
+}
+
+function render() {
+  prepareFeatureData();
+  renderDate();
+  renderDayTools();
+  renderToday();
+  renderCategoryNav();
+  renderCategoryPage();
+  renderManage();
+  const visible = document.querySelector('.page:not(.hidden)');
+  if (!visible) switchPage('today');
+  else if (visible.id === 'page-category') switchPage('category');
+}
+
+document.addEventListener('click', event => {
+  const categoryButton = event.target.closest('[data-open-category]');
+  if (categoryButton) {
+    activeCategoryPage = categoryButton.dataset.openCategory;
+    switchPage('category');
+    renderCategoryPage();
+    return;
+  }
+  const range = event.target.closest('[data-category-range]');
+  if (range) {
+    categoryChartDays = Number(range.dataset.categoryRange);
+    renderCategoryPage();
+    return;
+  }
+});
+
 
