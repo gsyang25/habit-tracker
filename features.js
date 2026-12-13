@@ -1,20 +1,28 @@
-let selectedDay = today();
+let categoryDates = Object.create(null);
+let openBackfillFor = null;
 
 function dateKeyAgo(days) {
   const date = new Date();
   date.setDate(date.getDate() - days);
   return date.toLocaleDateString('en-CA');
 }
-function dayLog(day = selectedDay || today()) {
+function allowedBackfillDates() {
+  return [0, 1, 2, 3].map(dateKeyAgo);
+}
+function categoryDate(categoryId) {
+  const date = categoryDates[categoryId] || today();
+  return allowedBackfillDates().includes(date) ? date : today();
+}
+function dayLog(day = today()) {
   return state.logs[day] || (state.logs[day] = {});
 }
-function isDone(categoryId, subId, day = selectedDay || today()) {
+function isDone(categoryId, subId, day = today()) {
   return !!dayLog(day)[categoryId + ':' + subId]?.done;
 }
-function getSubDone(cat, day = selectedDay || today()) {
+function getSubDone(cat, day = today()) {
   return cat.subs.filter(sub => !sub.hidden && isDone(cat.id, sub.id, day)).length;
 }
-function getTodayStats(day = selectedDay || today()) {
+function getTodayStats(day = today()) {
   const goals = state.categories.filter(cat => cat.id !== 'sexual');
   const total = goals.reduce((sum, cat) => sum + cat.subs.filter(sub => !sub.hidden).length, 0);
   const done = goals.reduce((sum, cat) => sum + getSubDone(cat, day), 0);
@@ -53,7 +61,7 @@ function prepareFeatureData() {
   for (const name of names) {
     let item = category.subs.find(sub => sub.name === name);
     if (!item) {
-      item = { id: 'sexual-' + Date.now() + '-' + category.subs.length, name };
+      item = { id: 'sexual-' + Date.now() + '-' + category.subs.length, name: name };
       category.subs.push(item);
       prepareFeatureData.changed = true;
     }
@@ -81,23 +89,13 @@ function displayDate(day) {
   return new Date(day + 'T12:00:00').toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
 }
 function renderDate() {
-  const day = selectedDay || today();
-  const date = new Date(day + 'T12:00:00');
+  const date = new Date(today() + 'T12:00:00');
   document.querySelector('#header-date').textContent = date.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' });
-  document.querySelector('#progress-kicker').textContent = day === today() ? 'TODAY' : 'BACKFILL';
-  document.querySelector('#date-line').textContent = date.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }) +
-    (day === today() ? ' · 今天，慢慢来' : ' · 补录日期');
+  document.querySelector('#progress-kicker').textContent = 'TODAY';
+  document.querySelector('#date-line').textContent = date.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }) + ' · 今天，慢慢来';
 }
 function renderDayTools() {
-  const dateChoices = document.querySelector('#date-choices');
-  if (!dateChoices) return;
-  const dates = [0, 1, 2, 3].map(dateKeyAgo);
-  dateChoices.innerHTML = dates.map((day, index) =>
-    '<button type="button" class="date-choice ' + (day === selectedDay ? 'selected' : '') +
-    '" data-select-day="' + day + '" aria-pressed="' + (day === selectedDay) + '">' +
-    (index === 0 ? '今天' : displayDate(day)) + '</button>'
-  ).join('');
-  const log = dayLog(selectedDay);
+  const log = dayLog(today());
   const todos = Array.isArray(log.todos) ? log.todos : [];
   document.querySelector('#todo-list').innerHTML = todos.length ? todos.map(todo =>
     '<li class="todo-row ' + (todo.done ? 'done' : '') + '">' +
@@ -108,28 +106,44 @@ function renderDayTools() {
     '" aria-label="删除待办">×</button></li>'
   ).join('') : '<li class="todo-empty">还没有待办，添加一件今天想做的小事。</li>';
   document.querySelector('#daily-summary').value = log.summary || '';
-  document.querySelector('#summary-date').textContent = selectedDay === today() ? '今天的总结' : displayDate(selectedDay) + ' 的总结';
+  document.querySelector('#summary-date').textContent = '今天的总结';
+}
+function renderBackfillMenu(categoryId, selectedDate) {
+  const open = openBackfillFor === categoryId;
+  const dates = allowedBackfillDates();
+  return '<div class="backfill-wrap"><button type="button" class="backfill-toggle ' +
+    (selectedDate === today() ? '' : 'has-date') + '" data-open-backfill="' + esc(categoryId) +
+    '" aria-expanded="' + open + '">' +
+    (selectedDate === today() ? '补打卡' : '补录 ' + displayDate(selectedDate)) +
+    '</button>' + (open
+      ? '<div class="backfill-menu"><span>选择此分类的记录日期</span><div class="backfill-options">' +
+        dates.map((day, index) =>
+          '<button type="button" class="backfill-day-button ' + (day === selectedDate ? 'selected' : '') +
+          '" data-backfill-cat="' + esc(categoryId) + '" data-backfill-date="' + day + '">' +
+          (index === 0 ? '今天' : displayDate(day)) + '</button>'
+        ).join('') + '</div></div>'
+      : '') + '</div>';
 }
 function renderToday() {
-  const day = selectedDay || today();
-  const stats = getTodayStats(day);
-  const dateWord = day === today() ? '今天' : '补录日期';
+  const stats = getTodayStats(today());
   document.querySelector('#nav-count').textContent = stats.done + '/' + stats.total;
-  document.querySelector('#progress-label').textContent = dateWord + '完成 ' + stats.done + ' / ' + stats.total + ' 项';
+  document.querySelector('#progress-label').textContent = '今天完成 ' + stats.done + ' / ' + stats.total + ' 项';
   document.querySelector('#progress-percent').textContent = stats.pct + '%';
   document.querySelector('#progress-fill').style.width = stats.pct + '%';
-  document.querySelector('#targets-heading').textContent = day === today() ? '今天的目标' : displayDate(day) + ' 的目标';
-  document.querySelector('#targets-instruction').textContent = day === today()
-    ? '每项点 √ 记完成，点 × 记未完成；留空表示还没记录。'
-    : '正在补录 ' + displayDate(day) + '；点 √ 或 × 更新记录。';
+  document.querySelector('#targets-heading').textContent = '今天的目标';
+  document.querySelector('#targets-instruction').textContent =
+    '每项点 √ 记完成，点 × 记未完成；要补录请在对应分类里选择日期。';
   const grid = document.querySelector('#category-grid');
   if (!state.categories.length) {
     grid.innerHTML = '<div class="empty-state">还没有目标分类，添加一个你想坚持的小目标吧。</div>';
     return;
   }
-  const log = dayLog(day);
   grid.innerHTML = state.categories.map(cat => {
+    const date = categoryDate(cat.id);
+    const log = dayLog(date);
     const subs = cat.subs.filter(sub => !sub.hidden);
+    const backfill = renderBackfillMenu(cat.id, date);
+    const dateLabel = date === today() ? '今天' : '补录 · ' + displayDate(date);
     if (cat.id === 'sexual') {
       const chosen = subs.filter(sub => log[cat.id + ':' + sub.id]?.done);
       const chips = subs.map(sub => {
@@ -140,11 +154,12 @@ function renderToday() {
       return '<article class="category-card"><div class="card-top"><span class="card-icon">' + esc(cat.icon) +
         '</span><span class="card-streak">' + (chosen.length ? chosen.length + ' 项已选' : '尚未记录') +
         '</span></div><h3>' + esc(cat.name) + '</h3><p class="goal-text">按自己的计划，温和地记录，不作评价。</p>' +
-        '<div class="sexual-choices"><small>今天的情况 · 可多选</small><div class="choice-list">' + chips +
-        '</div></div><div class="card-footer"><small>仅记录，不作评价</small><button class="mini-button" data-add-sub="' +
-        esc(cat.id) + '">＋ 细分</button></div></article>';
+        '<div class="sexual-choices"><small>' + dateLabel + '的情况 · 可多选</small><div class="choice-list">' + chips +
+        '</div></div><div class="card-footer"><small>仅记录，不作评价</small><div class="card-actions">' +
+        '<button class="mini-button" data-add-sub="' + esc(cat.id) + '">＋ 细分</button>' + backfill +
+        '</div></div></article>';
     }
-    const complete = getSubDone(cat, day);
+    const complete = getSubDone(cat, date);
     const rows = subs.map(sub => {
       const entry = log[cat.id + ':' + sub.id];
       const status = entry?.status || (entry?.done ? 'done' : '');
@@ -158,27 +173,28 @@ function renderToday() {
         '" title="标记未完成">×</button></div><button class="remove-sub" data-remove-sub="' + esc(cat.id) +
         '" data-sub="' + esc(sub.id) + '" aria-label="删除细分：' + esc(sub.name) + '" title="删除此细分">🗑</button></div>';
     }).join('');
-    const smoke = cat.id === 'smoke' ? '<label class="smoke-entry"><span>当天抽了</span><input type="number" min="0" step="1" inputmode="numeric" data-smoke-count aria-label="当天抽烟数量" placeholder="支数" value="' +
-      (log.smokeCount ?? '') + '"><span>支</span></label>' : '';
+    const smoke = cat.id === 'smoke' ? '<label class="smoke-entry"><span>' + dateLabel +
+      '抽了</span><input type="number" min="0" step="1" inputmode="numeric" data-smoke-count aria-label="' +
+      dateLabel + '抽烟数量" placeholder="支数" value="' + (log.smokeCount ?? '') +
+      '"><span>支</span></label>' : '';
     return '<article class="category-card"><div class="card-top"><span class="card-icon">' + esc(cat.icon) +
-      '</span><span class="card-streak"><b>' + complete + '</b> / ' + subs.length + ' 完成</span></div><h3>' +
-      esc(cat.name) + '</h3><p class="goal-text">' + esc(cat.goal || '按自己的节奏，完成今天的小目标') +
-      '</p>' + smoke + '<div class="subgoal-list">' + rows + '</div><div class="card-footer"><small>' +
-      (cat.reminder ? '◷ ' + esc(cat.reminder) + ' 提醒' : '每天一点点') +
+      '</span><span class="card-streak">' + dateLabel + ' · <b>' + complete + '</b> / ' + subs.length +
+      ' 完成</span></div><h3>' + esc(cat.name) + '</h3><p class="goal-text">' +
+      esc(cat.goal || '按自己的节奏，完成今天的小目标') + '</p>' + smoke + '<div class="subgoal-list">' + rows +
+      '</div><div class="card-footer"><small>' + (cat.reminder ? '◷ ' + esc(cat.reminder) + ' 提醒' : '每天一点点') +
       '</small><div class="card-actions"><button class="mini-button" data-add-sub="' + esc(cat.id) +
       '">＋ 细分</button>' + (subs.length === 0 ? '<button class="mini-button done" data-quick="' + esc(cat.id) +
-      '">记录</button>' : '') + '</div></div></article>';
+      '">记录</button>' : '') + backfill + '</div></div></article>';
   }).join('');
 }
 function renderStats() {
   const days = lastNDays(statsDays);
   const completed = days.reduce((sum, day) => sum + goalCount(day), 0);
-  const selectedStats = getTodayStats(selectedDay);
+  const todayStats = getTodayStats(today());
   document.querySelector('#review-summary').innerHTML =
     '<article class="summary-card"><small>近 ' + statsDays + ' 天完成</small><strong>' + completed +
-    '</strong><span>项小小的坚持</span></article><article class="summary-card"><small>' +
-    (selectedDay === today() ? '今日完成率' : '补录日完成率') + '</small><strong>' + selectedStats.pct +
-    '%</strong><span>按当天设定的目标计算</span></article><article class="summary-card"><small>连续记录</small><strong>' +
+    '</strong><span>项小小的坚持</span></article><article class="summary-card"><small>今日完成率</small><strong>' +
+    todayStats.pct + '%</strong><span>按今天设定的目标计算</span></article><article class="summary-card"><small>连续记录</small><strong>' +
     getStreak() + ' 天</strong><span>只按目标打卡计算</span></article>';
   const smoke = days.map(day => Object.prototype.hasOwnProperty.call(state.logs[day] || {}, 'smokeCount') ? Number(state.logs[day].smokeCount) : null);
   const recorded = smoke.filter(value => value !== null);
@@ -235,12 +251,21 @@ function renderManage() {
   ).join('');
 }
 document.addEventListener('click', event => {
-  const dayButton = event.target.closest('[data-select-day]');
-  if (dayButton) {
-    const allowedDays = [0, 1, 2, 3].map(dateKeyAgo);
-    if (allowedDays.includes(dayButton.dataset.selectDay)) {
-      selectedDay = dayButton.dataset.selectDay;
+  const openButton = event.target.closest('[data-open-backfill]');
+  if (openButton) {
+    openBackfillFor = openBackfillFor === openButton.dataset.openBackfill ? null : openButton.dataset.openBackfill;
+    render();
+    return;
+  }
+  const backfillDate = event.target.closest('[data-backfill-cat]');
+  if (backfillDate) {
+    const cat = backfillDate.dataset.backfillCat;
+    const date = backfillDate.dataset.backfillDate;
+    if (allowedBackfillDates().includes(date)) {
+      categoryDates[cat] = date;
+      openBackfillFor = null;
       render();
+      showToast('已切换到 ' + (date === today() ? '今天' : displayDate(date)) + '，只影响这个分类');
     }
     return;
   }
@@ -249,7 +274,7 @@ document.addEventListener('click', event => {
     const category = state.categories.find(item => item.id === 'sexual');
     const sub = category?.subs.find(item => item.id === choice.dataset.sexualChoice);
     if (!category || !sub) return;
-    const log = dayLog();
+    const log = dayLog(categoryDate('sexual'));
     const none = category.subs.find(item => item.name === '以上都无');
     if (sub.name === '以上都无') {
       const wasSelected = !!log['sexual:' + sub.id]?.done;
@@ -267,14 +292,14 @@ document.addEventListener('click', event => {
   }
   const toggle = event.target.closest('[data-toggle-todo]');
   if (toggle) {
-    const item = (dayLog().todos || []).find(todo => String(todo.id) === toggle.dataset.toggleTodo);
+    const item = (dayLog(today()).todos || []).find(todo => String(todo.id) === toggle.dataset.toggleTodo);
     if (item) item.done = !item.done;
     save();
     return;
   }
   const remove = event.target.closest('[data-remove-todo]');
   if (remove) {
-    const log = dayLog();
+    const log = dayLog(today());
     log.todos = (log.todos || []).filter(todo => String(todo.id) !== remove.dataset.removeTodo);
     save();
     showToast('待办已删除');
@@ -285,17 +310,17 @@ document.querySelector('#todo-form').addEventListener('submit', event => {
   const input = document.querySelector('#todo-input');
   const text = input.value.trim();
   if (!text) return;
-  const log = dayLog();
+  const log = dayLog(today());
   log.todos ||= [];
-  log.todos.push({ id: String(Date.now()) + Math.random().toString(36).slice(2, 6), text, done: false });
+  log.todos.push({ id: String(Date.now()) + Math.random().toString(36).slice(2, 6), text: text, done: false });
   input.value = '';
   save();
   showToast('已添加到待办');
 });
 document.querySelector('#save-summary').addEventListener('click', () => {
-  dayLog().summary = document.querySelector('#daily-summary').value.trim();
+  dayLog(today()).summary = document.querySelector('#daily-summary').value.trim();
   save();
-  showToast('当天总结已保存');
+  showToast('今天的总结已保存');
 });
 prepareFeatureData.changed = false;
 if (!localStorage.getItem(VAULT_KEY)) render();
