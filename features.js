@@ -1,0 +1,296 @@
+let selectedDay = today();
+
+function dateKeyAgo(days) {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  return date.toLocaleDateString('en-CA');
+}
+function dayLog(day = selectedDay || today()) {
+  return state.logs[day] || (state.logs[day] = {});
+}
+function isDone(categoryId, subId, day = selectedDay || today()) {
+  return !!dayLog(day)[categoryId + ':' + subId]?.done;
+}
+function getSubDone(cat, day = selectedDay || today()) {
+  return cat.subs.filter(sub => !sub.hidden && isDone(cat.id, sub.id, day)).length;
+}
+function getTodayStats(day = selectedDay || today()) {
+  const goals = state.categories.filter(cat => cat.id !== 'sexual');
+  const total = goals.reduce((sum, cat) => sum + cat.subs.filter(sub => !sub.hidden).length, 0);
+  const done = goals.reduce((sum, cat) => sum + getSubDone(cat, day), 0);
+  return { total, done, pct: total ? Math.round(done / total * 100) : 0 };
+}
+function goalCount(day) {
+  return Object.entries(state.logs[day] || {}).filter(([key, value]) =>
+    value?.done && !key.startsWith('sexual:') && key !== 'todos' && key !== 'summary'
+  ).length;
+}
+function getStreak() {
+  let count = 0;
+  const date = new Date();
+  if (!goalCount(today())) date.setDate(date.getDate() - 1);
+  for (let i = 0; i < 400; i++) {
+    const key = date.toLocaleDateString('en-CA');
+    if (!goalCount(key)) break;
+    count++;
+    date.setDate(date.getDate() - 1);
+  }
+  return count;
+}
+function prepareFeatureData() {
+  if (!state || !Array.isArray(state.categories)) return;
+  const category = state.categories.find(item => item.id === 'sexual');
+  if (!category) return;
+  category.subs ||= [];
+  const legacy = ['按计划度过今天', '分别记录自慰与性生活（自愿）'];
+  for (const item of category.subs) {
+    if (legacy.includes(item.name) && !item.hidden) {
+      item.hidden = true;
+      prepareFeatureData.changed = true;
+    }
+  }
+  const names = ['性生活', '自慰', '接触性相关内容', '以上都无'];
+  for (const name of names) {
+    let item = category.subs.find(sub => sub.name === name);
+    if (!item) {
+      item = { id: 'sexual-' + Date.now() + '-' + category.subs.length, name };
+      category.subs.push(item);
+      prepareFeatureData.changed = true;
+    }
+    if (item.hidden) {
+      item.hidden = false;
+      prepareFeatureData.changed = true;
+    }
+  }
+  if (prepareFeatureData.changed) {
+    if (vaultKey) persistVault();
+    else localStorage.setItem(STORE_KEY, JSON.stringify(state));
+    prepareFeatureData.changed = false;
+  }
+}
+function render() {
+  prepareFeatureData();
+  renderDate();
+  renderDayTools();
+  renderToday();
+  renderRecord();
+  renderStats();
+  renderManage();
+}
+function displayDate(day) {
+  return new Date(day + 'T12:00:00').toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
+}
+function renderDate() {
+  const day = selectedDay || today();
+  const date = new Date(day + 'T12:00:00');
+  document.querySelector('#header-date').textContent = date.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' });
+  document.querySelector('#date-line').textContent = date.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }) +
+    (day === today() ? ' · 今天，慢慢来' : ' · 补录日期');
+}
+function renderDayTools() {
+  const dateChoices = document.querySelector('#date-choices');
+  if (!dateChoices) return;
+  const dates = [0, 1, 2, 3].map(dateKeyAgo);
+  dateChoices.innerHTML = dates.map((day, index) =>
+    '<button type="button" class="date-choice ' + (day === selectedDay ? 'selected' : '') +
+    '" data-select-day="' + day + '" aria-pressed="' + (day === selectedDay) + '">' +
+    (index === 0 ? '今天' : displayDate(day)) + '</button>'
+  ).join('');
+  const log = dayLog(selectedDay);
+  const todos = Array.isArray(log.todos) ? log.todos : [];
+  document.querySelector('#todo-list').innerHTML = todos.length ? todos.map(todo =>
+    '<li class="todo-row ' + (todo.done ? 'done' : '') + '">' +
+    '<button type="button" class="todo-toggle" data-toggle-todo="' + esc(todo.id) +
+    '" aria-label="' + (todo.done ? '取消完成' : '标记完成') + '：' + esc(todo.text) + '">' +
+    (todo.done ? '√' : '') + '</button><span>' + esc(todo.text) + '</span>' +
+    '<button type="button" class="todo-remove" data-remove-todo="' + esc(todo.id) +
+    '" aria-label="删除待办">×</button></li>'
+  ).join('') : '<li class="todo-empty">还没有待办，添加一件今天想做的小事。</li>';
+  document.querySelector('#daily-summary').value = log.summary || '';
+  document.querySelector('#summary-date').textContent = selectedDay === today() ? '今天的总结' : displayDate(selectedDay) + ' 的总结';
+}
+function renderToday() {
+  const day = selectedDay || today();
+  const stats = getTodayStats(day);
+  const dateWord = day === today() ? '今天' : '补录日期';
+  document.querySelector('#nav-count').textContent = stats.done + '/' + stats.total;
+  document.querySelector('#progress-label').textContent = dateWord + '完成 ' + stats.done + ' / ' + stats.total + ' 项';
+  document.querySelector('#progress-percent').textContent = stats.pct + '%';
+  document.querySelector('#progress-fill').style.width = stats.pct + '%';
+  document.querySelector('#targets-heading').textContent = day === today() ? '今天的目标' : displayDate(day) + ' 的目标';
+  const grid = document.querySelector('#category-grid');
+  if (!state.categories.length) {
+    grid.innerHTML = '<div class="empty-state">还没有目标分类，添加一个你想坚持的小目标吧。</div>';
+    return;
+  }
+  const log = dayLog(day);
+  grid.innerHTML = state.categories.map(cat => {
+    const subs = cat.subs.filter(sub => !sub.hidden);
+    if (cat.id === 'sexual') {
+      const chosen = subs.filter(sub => log[cat.id + ':' + sub.id]?.done);
+      const chips = subs.map(sub => {
+        const active = !!log[cat.id + ':' + sub.id]?.done;
+        return '<button type="button" class="choice-chip ' + (active ? 'selected' : '') +
+          '" data-sexual-choice="' + esc(sub.id) + '" aria-pressed="' + active + '">' + esc(sub.name) + '</button>';
+      }).join('');
+      return '<article class="category-card"><div class="card-top"><span class="card-icon">' + esc(cat.icon) +
+        '</span><span class="card-streak">' + (chosen.length ? chosen.length + ' 项已选' : '尚未记录') +
+        '</span></div><h3>' + esc(cat.name) + '</h3><p class="goal-text">按自己的计划，温和地记录，不作评价。</p>' +
+        '<div class="sexual-choices"><small>今天的情况 · 可多选</small><div class="choice-list">' + chips +
+        '</div></div><div class="card-footer"><small>仅记录，不作评价</small><button class="mini-button" data-add-sub="' +
+        esc(cat.id) + '">＋ 细分</button></div></article>';
+    }
+    const complete = getSubDone(cat, day);
+    const rows = subs.map(sub => {
+      const entry = log[cat.id + ':' + sub.id];
+      const status = entry?.status || (entry?.done ? 'done' : '');
+      return '<div class="subgoal-row"><span class="subgoal-name">' + esc(sub.name) +
+        '</span><small class="tiny-streak">' + (getSubStreak(cat.id, sub.id) ? '🔥' + getSubStreak(cat.id, sub.id) : '') +
+        '</small><div class="status-actions"><button class="status-button success ' + (status === 'done' ? 'active' : '') +
+        '" data-status="done" data-cat="' + esc(cat.id) + '" data-sub="' + esc(sub.id) +
+        '" aria-label="完成：' + esc(sub.name) + '" title="标记完成">√</button><button class="status-button missed ' +
+        (status === 'missed' ? 'active' : '') + '" data-status="missed" data-cat="' + esc(cat.id) +
+        '" data-sub="' + esc(sub.id) + '" aria-label="未完成：' + esc(sub.name) +
+        '" title="标记未完成">×</button></div><button class="remove-sub" data-remove-sub="' + esc(cat.id) +
+        '" data-sub="' + esc(sub.id) + '" aria-label="删除细分：' + esc(sub.name) + '" title="删除此细分">🗑</button></div>';
+    }).join('');
+    const smoke = cat.id === 'smoke' ? '<label class="smoke-entry"><span>今天抽了</span><input type="number" min="0" step="1" inputmode="numeric" data-smoke-count aria-label="今天抽烟数量" placeholder="支数" value="' +
+      (log.smokeCount ?? '') + '"><span>支</span></label>' : '';
+    return '<article class="category-card"><div class="card-top"><span class="card-icon">' + esc(cat.icon) +
+      '</span><span class="card-streak"><b>' + complete + '</b> / ' + subs.length + ' 完成</span></div><h3>' +
+      esc(cat.name) + '</h3><p class="goal-text">' + esc(cat.goal || '按自己的节奏，完成今天的小目标') +
+      '</p>' + smoke + '<div class="subgoal-list">' + rows + '</div><div class="card-footer"><small>' +
+      (cat.reminder ? '◷ ' + esc(cat.reminder) + ' 提醒' : '每天一点点') +
+      '</small><div class="card-actions"><button class="mini-button" data-add-sub="' + esc(cat.id) +
+      '">＋ 细分</button>' + (subs.length === 0 ? '<button class="mini-button done" data-quick="' + esc(cat.id) +
+      '">记录</button>' : '') + '</div></div></article>';
+  }).join('');
+}
+function renderStats() {
+  const days = lastNDays(statsDays);
+  const completed = days.reduce((sum, day) => sum + goalCount(day), 0);
+  const selectedStats = getTodayStats(selectedDay);
+  document.querySelector('#review-summary').innerHTML =
+    '<article class="summary-card"><small>近 ' + statsDays + ' 天完成</small><strong>' + completed +
+    '</strong><span>项小小的坚持</span></article><article class="summary-card"><small>' +
+    (selectedDay === today() ? '今日完成率' : '补录日完成率') + '</small><strong>' + selectedStats.pct +
+    '%</strong><span>按当天设定的目标计算</span></article><article class="summary-card"><small>连续记录</small><strong>' +
+    getStreak() + ' 天</strong><span>只按目标打卡计算</span></article>';
+  const smoke = days.map(day => Object.prototype.hasOwnProperty.call(state.logs[day] || {}, 'smokeCount') ? Number(state.logs[day].smokeCount) : null);
+  const recorded = smoke.filter(value => value !== null);
+  const max = Math.max(1, ...recorded);
+  document.querySelector('#smoke-stats').innerHTML =
+    '<div class="chart-bars range-' + statsDays + '">' + days.map((day, index) =>
+      '<div class="chart-column ' + (smoke[index] === null ? 'unrecorded' : '') + '"><b>' +
+      (smoke[index] === null ? '·' : smoke[index]) + '</b><i style="height:' +
+      (smoke[index] === null ? 4 : Math.max(5, smoke[index] / max * 100)) + '%"></i><small>' +
+      new Date(day + 'T12:00:00').toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }) +
+      '</small></div>'
+    ).join('') + '</div><div class="chart-caption">' + recorded.reduce((sum, value) => sum + value, 0) +
+    ' 支 · 已记录 ' + recorded.length + ' / ' + statsDays + ' 天（· 表示未记录）</div>';
+  document.querySelector('#habit-stats').innerHTML = state.categories.map(cat =>
+    cat.subs.filter(sub => !sub.hidden).map(sub => {
+      const name = esc(sub.name);
+      const label = esc(cat.name);
+      return '<article class="habit-stat-card"><div class="habit-stat-title"><strong>' + esc(cat.icon) + ' ' +
+        name + '</strong><small>' + label + '</small></div><div class="habit-day-grid range-' + statsDays + '">' +
+        days.map(day => {
+          const entry = (state.logs[day] || {})[cat.id + ':' + sub.id];
+          const status = entry?.status || (entry?.done ? 'done' : '');
+          const dayLabel = new Date(day + 'T12:00:00').toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
+          return '<div class="habit-day"><small>' + dayLabel + '</small><span class="' +
+            (status === 'done' ? 'day-done' : status === 'missed' ? 'day-missed' : 'day-empty') + '">' +
+            (status === 'done' ? '√' : status === 'missed' ? '×' : '·') + '</span></div>';
+        }).join('') + '</div></article>';
+    }).join('')
+  ).join('') || '<div class="empty-state">添加细分目标后，这里会显示每日统计。</div>';
+  const week = lastNDays(7);
+  const maxDone = Math.max(1, ...week.map(goalCount));
+  document.querySelector('#weekly-stats').innerHTML = week.map(day => {
+    const count = goalCount(day);
+    return '<div class="weekly-row"><span>' +
+      new Date(day + 'T12:00:00').toLocaleDateString('zh-CN', { weekday: 'short', month: 'numeric', day: 'numeric' }) +
+      '</span><div><i style="width:' + count / maxDone * 100 + '%"></i></div><b>' + count + '</b></div>';
+  }).join('');
+}
+function renderManage() {
+  const list = document.querySelector('#manage-list');
+  if (!state.categories.length) {
+    list.innerHTML = '<div class="empty-state">暂时没有分类。添加一个开始吧。</div>';
+    return;
+  }
+  list.innerHTML = state.categories.map(cat =>
+    '<div class="manage-row"><span class="card-icon">' + esc(cat.icon) +
+    '</span><div class="manage-info"><strong>' + esc(cat.name) + '</strong><p>' +
+    cat.subs.filter(sub => !sub.hidden).length + ' 个细分目标 · ' + esc(cat.goal || '未设置每日目标') +
+    '</p></div><button data-add-sub="' + esc(cat.id) + '">＋ 添加细分</button><button data-edit="' +
+    esc(cat.id) + '">编辑</button><button data-delete="' + esc(cat.id) + '">删除</button></div>'
+  ).join('');
+}
+document.addEventListener('click', event => {
+  const dayButton = event.target.closest('[data-select-day]');
+  if (dayButton) {
+    const allowedDays = [0, 1, 2, 3].map(dateKeyAgo);
+    if (allowedDays.includes(dayButton.dataset.selectDay)) {
+      selectedDay = dayButton.dataset.selectDay;
+      render();
+    }
+    return;
+  }
+  const choice = event.target.closest('[data-sexual-choice]');
+  if (choice) {
+    const category = state.categories.find(item => item.id === 'sexual');
+    const sub = category?.subs.find(item => item.id === choice.dataset.sexualChoice);
+    if (!category || !sub) return;
+    const log = dayLog();
+    const none = category.subs.find(item => item.name === '以上都无');
+    if (sub.name === '以上都无') {
+      const wasSelected = !!log['sexual:' + sub.id]?.done;
+      for (const item of category.subs) delete log['sexual:' + item.id];
+      if (!wasSelected) log['sexual:' + sub.id] = { done: true, status: 'done', at: new Date().toISOString() };
+    } else {
+      if (none) delete log['sexual:' + none.id];
+      const key = 'sexual:' + sub.id;
+      if (log[key]?.done) delete log[key];
+      else log[key] = { done: true, status: 'done', at: new Date().toISOString() };
+    }
+    save();
+    showToast('当天记录已更新');
+    return;
+  }
+  const toggle = event.target.closest('[data-toggle-todo]');
+  if (toggle) {
+    const item = (dayLog().todos || []).find(todo => String(todo.id) === toggle.dataset.toggleTodo);
+    if (item) item.done = !item.done;
+    save();
+    return;
+  }
+  const remove = event.target.closest('[data-remove-todo]');
+  if (remove) {
+    const log = dayLog();
+    log.todos = (log.todos || []).filter(todo => String(todo.id) !== remove.dataset.removeTodo);
+    save();
+    showToast('待办已删除');
+  }
+});
+document.querySelector('#todo-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const input = document.querySelector('#todo-input');
+  const text = input.value.trim();
+  if (!text) return;
+  const log = dayLog();
+  log.todos ||= [];
+  log.todos.push({ id: String(Date.now()) + Math.random().toString(36).slice(2, 6), text, done: false });
+  input.value = '';
+  save();
+  showToast('已添加到待办');
+});
+document.querySelector('#save-summary').addEventListener('click', () => {
+  dayLog().summary = document.querySelector('#daily-summary').value.trim();
+  save();
+  showToast('当天总结已保存');
+});
+prepareFeatureData.changed = false;
+if (!localStorage.getItem(VAULT_KEY)) render();
+
+
