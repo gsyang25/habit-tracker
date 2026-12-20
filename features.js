@@ -323,7 +323,6 @@ document.querySelector('#save-summary').addEventListener('click', () => {
   showToast('今天的总结已保存');
 });
 prepareFeatureData.changed = false;
-if (!localStorage.getItem(VAULT_KEY)) render();
 
 // The overview is a category launcher. Each category owns its check-ins and trend view.
 let activeCategoryPage = null;
@@ -545,5 +544,7 @@ document.addEventListener('click', event => {
     return;
   }
 });
+
+if (!localStorage.getItem(VAULT_KEY)) render();
 
 
