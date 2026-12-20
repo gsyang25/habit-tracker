@@ -65,10 +65,6 @@ function prepareFeatureData() {
       category.subs.push(item);
       prepareFeatureData.changed = true;
     }
-    if (item.hidden) {
-      item.hidden = false;
-      prepareFeatureData.changed = true;
-    }
   }
   if (prepareFeatureData.changed) {
     if (vaultKey) persistVault();
@@ -354,10 +350,6 @@ function renderCategoryNav() {
 
 function categoryRecordedCounts(cat, day) {
   const log = state.logs[day] || {};
-  if (cat.id === 'sexual') {
-    const choices = cat.subs.filter(sub => !sub.hidden && log[cat.id + ':' + sub.id]?.done);
-    return { done: choices.length ? 1 : 0, total: 1, missed: 0 };
-  }
   const entries = cat.subs.filter(sub => !sub.hidden).map(sub => {
     const entry = log[cat.id + ':' + sub.id];
     return entry?.status || (entry?.done ? 'done' : '');
@@ -405,7 +397,7 @@ function renderCategoryPage() {
   const log = dayLog(date);
   const subs = cat.subs.filter(sub => !sub.hidden);
   const counts = categoryRecordedCounts(cat, date);
-  const rows = cat.id === 'sexual' ? '' : subs.map(sub => {
+  const rows = subs.map(sub => {
     const entry = log[cat.id + ':' + sub.id];
     const status = entry?.status || (entry?.done ? 'done' : '');
     return '<div class="detail-checkin-row"><span>' + esc(sub.name) + '</span><div class="status-actions">' +
@@ -416,17 +408,10 @@ function renderCategoryPage() {
       '<button class="remove-sub" data-remove-sub="' + esc(cat.id) + '" data-sub="' + esc(sub.id) +
       '" aria-label="删除细分：' + esc(sub.name) + '" title="删除此细分">🗑</button></div>';
   }).join('');
-  const sexual = cat.id === 'sexual' ? '<div class="sexual-choices detail-sexual"><small>' +
-    (date === today() ? '今天' : displayDate(date)) + '的情况 · 可多选</small><div class="choice-list">' +
-    subs.map(sub => {
-      const active = !!log[cat.id + ':' + sub.id]?.done;
-      return '<button type="button" class="choice-chip ' + (active ? 'selected' : '') +
-        '" data-sexual-choice="' + esc(sub.id) + '" aria-pressed="' + active + '">' + esc(sub.name) + '</button>';
-    }).join('') + '</div></div>' : '';
   const smoke = cat.id === 'smoke' ? '<label class="smoke-entry detail-smoke"><span>' +
     (date === today() ? '今天抽了' : displayDate(date) + '抽了') + '</span><input type="number" min="0" step="1" inputmode="numeric" data-smoke-count aria-label="' +
     displayDate(date) + '抽烟数量" placeholder="支数" value="' + (log.smokeCount ?? '') + '"><span>支</span></label>' : '';
-  const checkinHeader = cat.id === 'sexual' ? '今日情况' : '打卡记录';
+  const checkinHeader = '打卡记录';
   host.innerHTML = '<button type="button" class="back-link" data-page="today">← 所有目标</button>' +
     '<header class="category-detail-header"><div class="category-detail-icon">' + esc(cat.icon) +
     '</div><div><div class="eyebrow">YOUR GOAL</div><h1>' + esc(cat.name) + '</h1><p>' +
@@ -434,10 +419,10 @@ function renderCategoryPage() {
     '<section class="detail-panel"><div class="detail-panel-heading"><div><div class="eyebrow">CHECK IN</div><h2>' +
     checkinHeader + '</h2><p>' + (date === today() ? '记录今天的情况；也可以补录最近三天。' : '正在补录 ' + displayDate(date) + ' 的情况。') +
     '</p></div><div class="detail-heading-actions"><button type="button" class="trend-jump" data-scroll-trend>看统计趋势 ↓</button>' + renderBackfillMenu(cat.id, date) +
-    (cat.id !== 'sexual' ? '<button class="mini-button" data-add-sub="' + esc(cat.id) + '">＋ 添加细分</button>' : '') +
-    '</div></div>' + (cat.id !== 'sexual' ? '<div class="detail-count"><strong>' + counts.done +
-      '</strong><span>项完成</span><i>·</i><strong>' + counts.missed + '</strong><span>项未完成</span></div>' : '') +
-    smoke + sexual + '<div class="detail-checkin-list">' + rows + (cat.id !== 'sexual' && !subs.length ?
+    '<button class="mini-button" data-add-sub="' + esc(cat.id) + '">＋ 添加细分</button>' +
+    '</div></div><div class="detail-count"><strong>' + counts.done +
+      '</strong><span>项完成</span><i>·</i><strong>' + counts.missed + '</strong><span>项未完成</span></div>' +
+    smoke + '<div class="detail-checkin-list">' + rows + (!subs.length ?
       '<div class="detail-empty">还没有细分计划，添加一个今天容易做到的小步骤。</div>' : '') + '</div></section>' +
     renderCategoryTrend(cat);
   positionCategoryTrend();
@@ -446,12 +431,7 @@ function renderCategoryPage() {
 function renderCategoryTrend(cat) {
   const days = lastNDays(categoryChartDays);
   const subs = cat.subs.filter(sub => !sub.hidden);
-  const isChoice = cat.id === 'sexual';
   const isSmoke = cat.id === 'smoke';
-  const hasChoice = day => subs.some(sub => {
-    const entry = (state.logs[day] || {})[cat.id + ':' + sub.id];
-    return entry?.done || entry?.status === 'done';
-  });
   const dateHeaders = days.map(day => '<th scope="col">' + esc(displayDate(day)) + '</th>').join('');
   const rows = subs.map(sub => {
     const cells = days.map(day => {
@@ -459,12 +439,10 @@ function renderCategoryTrend(cat) {
       const status = entry?.status || (entry?.done ? 'done' : '');
       let label = '未记录', symbol = '·', style = 'empty';
       if (status === 'done') {
-        label = isChoice ? '已选择' : '完成';
+        label = '完成';
         symbol = '✓'; style = 'done';
       } else if (status === 'missed') {
         label = '未完成'; symbol = '×'; style = 'missed';
-      } else if (isChoice && hasChoice(day)) {
-        label = '未选择'; symbol = '—'; style = 'unselected';
       }
       const description = displayDate(day) + '，' + sub.name + '，' + label;
       return '<td><span class="series-cell ' + style + '" title="' + esc(description) +
@@ -488,7 +466,7 @@ function renderCategoryTrend(cat) {
   }
   return '<section class="detail-panel trend-panel" id="category-trend-panel">' +
     '<div class="detail-panel-heading"><div><div class="eyebrow">PROGRESS</div><h2>统计趋势</h2>' +
-    '<p>每行对应一个细分项目，每列对应一天。' + (isChoice ? '勾选的情况会分别显示。' : '查看每天各项的完成情况。') +
+    '<p>每行对应一个细分项目，每列对应一天。查看每天各项的完成情况。' +
     '</p></div><div class="range-switch category-range">' + [7, 15, 30].map(range =>
       '<button type="button" data-category-range="' + range + '" class="' + (categoryChartDays === range ? 'selected' : '') +
       '">' + (range === 15 ? '半个月' : range + ' 天') + '</button>'
@@ -497,9 +475,8 @@ function renderCategoryTrend(cat) {
       '<table class="series-table"><thead><tr><th scope="col">项目</th>' + dateHeaders +
       '</tr></thead><tbody>' + smokeRow + rows + '</tbody></table></div>' :
       '<div class="detail-empty">添加细分项目后，这里会显示每日趋势。</div>') +
-    '<div class="trend-legend series-legend"><span><i class="series-cell done">✓</i>' + (isChoice ? '已选择' : '完成') +
+    '<div class="trend-legend series-legend"><span><i class="series-cell done">✓</i>完成' +
     '</span><span><i class="series-cell missed">×</i>未完成</span><span><i class="series-cell empty">·</i>未记录</span>' +
-    (isChoice ? '<span><i class="series-cell unselected">—</i>未选择</span>' : '') +
     '</div><p class="series-help">日期较多时可左右滑动查看。</p></section>';
 }
 
