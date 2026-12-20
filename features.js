@@ -441,50 +441,73 @@ function renderCategoryPage() {
     smoke + sexual + '<div class="detail-checkin-list">' + rows + (cat.id !== 'sexual' && !subs.length ?
       '<div class="detail-empty">还没有细分计划，添加一个今天容易做到的小步骤。</div>' : '') + '</div></section>' +
     renderCategoryTrend(cat);
+  positionCategoryTrend();
 }
 
 function renderCategoryTrend(cat) {
   const days = lastNDays(categoryChartDays);
-  const values = days.map(day => {
-    const log = state.logs[day] || {};
-    if (cat.id === 'smoke') return Object.prototype.hasOwnProperty.call(log, 'smokeCount') ? Number(log.smokeCount) : null;
-    if (cat.id === 'sexual') return cat.subs.filter(sub => !sub.hidden && log[cat.id + ':' + sub.id]?.done).length ||
-      (cat.subs.some(sub => !sub.hidden && (log[cat.id + ':' + sub.id]?.status === 'missed')) ? 0 : null);
-    return categoryRecordedCounts(cat, day);
+  const subs = cat.subs.filter(sub => !sub.hidden);
+  const isChoice = cat.id === 'sexual';
+  const isSmoke = cat.id === 'smoke';
+  const hasChoice = day => subs.some(sub => {
+    const entry = (state.logs[day] || {})[cat.id + ':' + sub.id];
+    return entry?.done || entry?.status === 'done';
   });
-  const maxValue = cat.id === 'smoke' ? Math.max(1, ...values.filter(value => value !== null)) :
-    Math.max(1, ...values.map(value => typeof value === 'number' ? value : value?.total || 0));
-  let bars;
-  if (cat.id === 'smoke' || cat.id === 'sexual') {
-    bars = values.map((value, index) => {
-      const height = value === null ? 3 : Math.max(5, (value / maxValue) * 100);
-      const display = value === null ? '·' : value;
-      return '<div class="trend-column ' + (value === null ? 'unrecorded' : '') + '"><b>' + display +
-        '</b><div class="trend-bar-wrap"><i style="height:' + height + '%"></i></div><small>' +
-        displayDate(days[index]) + '</small></div>';
+  const dateHeaders = days.map(day => '<th scope="col">' + esc(displayDate(day)) + '</th>').join('');
+  const rows = subs.map(sub => {
+    const cells = days.map(day => {
+      const entry = (state.logs[day] || {})[cat.id + ':' + sub.id];
+      const status = entry?.status || (entry?.done ? 'done' : '');
+      let label = '未记录', symbol = '·', style = 'empty';
+      if (status === 'done') {
+        label = isChoice ? '已选择' : '完成';
+        symbol = '✓'; style = 'done';
+      } else if (status === 'missed') {
+        label = '未完成'; symbol = '×'; style = 'missed';
+      } else if (isChoice && hasChoice(day)) {
+        label = '未选择'; symbol = '—'; style = 'unselected';
+      }
+      const description = displayDate(day) + '，' + sub.name + '，' + label;
+      return '<td><span class="series-cell ' + style + '" title="' + esc(description) +
+        '" aria-label="' + esc(description) + '">' + symbol + '</span></td>';
     }).join('');
-  } else {
-    bars = values.map((value, index) => {
-      const total = value.total;
-      const doneHeight = total ? value.done / maxValue * 100 : 0;
-      const missedHeight = total ? value.missed / maxValue * 100 : 0;
-      const empty = total === 0;
-      return '<div class="trend-column ' + (empty ? 'unrecorded' : '') + '"><b>' +
-        (empty ? '·' : '√' + value.done + ' ×' + value.missed) + '</b><div class="trend-bar-wrap"><i class="trend-done" style="height:' +
-        Math.max(0, doneHeight) + '%"></i><i class="trend-missed" style="height:' + Math.max(0, missedHeight) +
-        '%"></i></div><small>' + displayDate(days[index]) + '</small></div>';
-    }).join('');
+    return '<tr><th scope="row">' + esc(sub.name) + '</th>' + cells + '</tr>';
+  }).join('');
+  let smokeRow = '';
+  if (isSmoke) {
+    const counts = days.map(day => {
+      const value = (state.logs[day] || {}).smokeCount;
+      return value === undefined || value === null || value === '' ? null : Number(value);
+    });
+    const max = Math.max(1, ...counts.filter(value => value !== null && Number.isFinite(value)));
+    smokeRow = '<tr><th scope="row">吸烟支数</th>' + counts.map((value, i) => {
+      if (value === null || !Number.isFinite(value)) return '<td><span class="series-cell empty">·</span></td>';
+      const height = value === 0 ? 2 : Math.max(4, value / max * 32);
+      return '<td><span class="series-number" title="' + esc(displayDate(days[i]) + '：' + value + ' 支') +
+        '"><b>' + value + '</b><i style="height:' + height + 'px"></i></span></td>';
+    }).join('') + '</tr>';
   }
-  return '<section class="detail-panel trend-panel" id="category-trend-panel"><div class="detail-panel-heading"><div><div class="eyebrow">PROGRESS</div><h2>统计趋势</h2>' +
-    '<p>' + (cat.id === 'smoke' ? '每日吸烟支数；· 表示尚未记录。' : cat.id === 'sexual' ? '每日记录次数；· 表示尚未记录。' : '每日完成与未完成情况；· 表示尚未记录。') +
+  return '<section class="detail-panel trend-panel" id="category-trend-panel">' +
+    '<div class="detail-panel-heading"><div><div class="eyebrow">PROGRESS</div><h2>统计趋势</h2>' +
+    '<p>每行对应一个细分项目，每列对应一天。' + (isChoice ? '勾选的情况会分别显示。' : '查看每天各项的完成情况。') +
     '</p></div><div class="range-switch category-range">' + [7, 15, 30].map(range =>
       '<button type="button" data-category-range="' + range + '" class="' + (categoryChartDays === range ? 'selected' : '') +
       '">' + (range === 15 ? '半个月' : range + ' 天') + '</button>'
-    ).join('') + '</div></div><div class="category-trend-chart range-' + categoryChartDays + '">' + bars +
-    '</div><div class="trend-legend">' + (cat.id === 'smoke' ? '支数' : cat.id === 'sexual' ? '记录次数' :
-      '<span><i class="legend-done"></i>完成</span><span><i class="legend-missed"></i>未完成</span>') + '</div></section>';
+    ).join('') + '</div></div>' +
+    (rows || smokeRow ? '<div class="series-scroll" tabindex="0" aria-label="按日期和细分项目统计">' +
+      '<table class="series-table"><thead><tr><th scope="col">项目</th>' + dateHeaders +
+      '</tr></thead><tbody>' + smokeRow + rows + '</tbody></table></div>' :
+      '<div class="detail-empty">添加细分项目后，这里会显示每日趋势。</div>') +
+    '<div class="trend-legend series-legend"><span><i class="series-cell done">✓</i>' + (isChoice ? '已选择' : '完成') +
+    '</span><span><i class="series-cell missed">×</i>未完成</span><span><i class="series-cell empty">·</i>未记录</span>' +
+    (isChoice ? '<span><i class="series-cell unselected">—</i>未选择</span>' : '') +
+    '</div><p class="series-help">日期较多时可左右滑动查看。</p></section>';
 }
 
+function positionCategoryTrend() {
+  const scroller = document.querySelector('#category-trend-panel .series-scroll');
+  if (scroller) scroller.scrollLeft = scroller.scrollWidth;
+}
 function render() {
   prepareFeatureData();
   renderDate();
@@ -509,7 +532,12 @@ document.addEventListener('click', event => {
   const range = event.target.closest('[data-category-range]');
   if (range) {
     categoryChartDays = Number(range.dataset.categoryRange);
-    renderCategoryPage();
+    const cat = state.categories.find(item => item.id === activeCategoryPage);
+    const panel = document.querySelector('#category-trend-panel');
+    if (cat && panel) {
+      panel.outerHTML = renderCategoryTrend(cat);
+      positionCategoryTrend();
+    }
     return;
   }
   if (event.target.closest('[data-scroll-trend]')) {
